@@ -1,15 +1,90 @@
-# How it works
+# Architecture
 
-```
-             ┌────────── lease on the match row ──────────┐
-simulator → engine ── one statement ────→ Postgres        │ only one instance bowls
-               │      ball + seq, match position,         │
-               │      points for the finished over        │
-               └─→ bus (local, and Redis if present) ─→ hub on every instance ─→ sockets
-                     └─→ afterwards: commentary, summary, push
+One Node process serves the React client, the HTTP API and the WebSocket. Postgres holds everything that must survive. Redis is only needed to run more than one instance.
+
+## Diagram
+
+```mermaid
+flowchart LR
+  phone["React client<br/>scorecard folded from balls<br/>last 'seq' remembered"]
+  subgraph node["Node instance (one or more)"]
+    api["HTTP API<br/>auth, predictions, chat, ask"]
+    hub["WebSocket hub<br/>last 800 balls in memory"]
+    engine["Match engine + simulator<br/>runs on the lease holder only"]
+    bus["Event bus"]
+    after["After-ball work<br/>commentary, summary, push"]
+  end
+  pg[("Postgres")]
+  redis[("Redis<br/>pub/sub, rate limits")]
+  llm["Gemini / Groq / OpenRouter"]
+
+  phone -- "REST" --> api
+  phone <-- "/ws?since=seq" --> hub
+  api --> pg
+  api -- "chat" --> bus
+  engine -- "1. store ball, one statement" --> pg
+  engine -- "2. publish" --> bus
+  bus --> hub
+  bus <--> redis
+  engine -- "3. never waited for" --> after
+  after --> llm
+  after -- "line for ball 'seq'" --> bus
+  api -- "route a question, moderate" --> llm
+  hub -- "older balls" --> pg
 ```
 
 **One reducer.** `shared/scorecard.ts` folds balls into a scorecard. The server uses it to decide what to bowl next and to answer questions, the browser uses it to draw the screen, and the tests check it against an independent recount over 60 matches. There is no second place where a score is worked out.
+
+## Data model
+
+```mermaid
+erDiagram
+  matches ||--o{ balls : has
+  matches ||--o{ predictions : has
+  matches ||--o{ chat_messages : has
+  matches ||--o{ summaries : has
+  matches ||--o{ results : has
+  users ||--o{ predictions : makes
+  users ||--o{ chat_messages : writes
+  users ||--o{ push_subscriptions : owns
+
+  matches { text id PK "demo" }
+  matches { int last_seq "highest stored ball" }
+  matches { int current_over "with round, innings: the lock position" }
+  matches { text leader "instance that bowls" }
+  matches { timestamptz lease_until }
+  balls { text match_id PK }
+  balls { int seq PK "no gaps" }
+  balls { int round "which loop of the demo" }
+  balls { jsonb payload "the delivery as sent to fans" }
+  balls { text commentary "filled in later" }
+  users { int id PK }
+  users { text email UK }
+  users { text password_hash "scrypt" }
+  users { text role "fan or admin" }
+  predictions { text match_id PK }
+  predictions { int round PK }
+  predictions { int innings PK }
+  predictions { int over_no PK }
+  predictions { int user_id PK }
+  predictions { int bucket "0, 1 or 2" }
+  predictions { text status "open, scored, void" }
+  predictions { int points "10, 3 or 0" }
+  chat_messages { int id PK }
+  chat_messages { text text }
+  summaries { int round PK }
+  summaries { int innings PK }
+  summaries { jsonb highlights "three" }
+  results { int round PK }
+  results { jsonb data }
+  push_subscriptions { text endpoint PK }
+```
+
+- **Balls are the only record of play.** There is no stored score, so there is none to go out of step. A ball does carry the score after it, for clients that join midway.
+- **`round`** exists because `demo` loops: over 3 of the first innings happens in every match, and calls for it must not collide.
+- A `settings` table (not drawn) holds the generated token secret and push keys, so all instances share them.
+
+The schema is in `server/src/db.ts` and is created at startup.
 
 ## How a reconnecting fan gets missed balls
 
@@ -40,6 +115,21 @@ Placing a prediction takes a share lock on the match row and checks its position
 Commentary is queued after the ball has been sent, so a slow or dead model only delays its own line. Requests are batched, and stop when nobody is watching, to stay within free quotas.
 
 **Moderation.** A word list that undoes common disguises runs first, then the model looks for abuse with no bad words in it. If the model does not answer in 2.5 seconds the message is allowed, because the list has already passed it. That is a choice for a fast chat, and it means a model outage lowers the protection to the list.
+
+## Trade-offs
+
+| Choice | What it gives | What it costs |
+| --- | --- | --- |
+| Balls as the source of truth, folded by shared code | Replay, offline scorecard, crash recovery and answers all agree | The client downloads the match so far when it opens (about 250 balls at most, compressed) |
+| Store, then send | A fan never sees a ball that could be lost | Each ball waits for one database trip. With the database 180 ms away, the slowest took 321 ms in a load test |
+| Database lease to pick the bowler | No extra service, and two bowlers are impossible | About 6 s without a ball if the bowling instance is killed outright. Normal restarts have no gap |
+| Redis is optional | One instance runs with nothing but Postgres | Rate limits are per instance when Redis is missing |
+| Embedded Postgres for development and tests | `npm install` is the whole setup, with the same SQL as production | Slower to start than SQLite, and only one process can use it |
+| The model picks a lookup, code writes the answer | Numbers cannot be invented | Answers sound plainer, and questions outside the lookups are refused even if the data could answer them |
+| Commentary in batches of a few balls | Fits free AI quotas | A line can appear several seconds after its ball. The ball's own facts are shown until then |
+| Chat fails open when the model is down | Chat keeps working | Only the word list protects it during an outage |
+| Six matches of ball history | The database stays small | `since=0` reaches back about an hour, not to the beginning |
+| Tables created at startup | Nothing to run by hand | A later schema change needs a proper migration tool |
 
 ## What breaks first at 100,000 fans
 
