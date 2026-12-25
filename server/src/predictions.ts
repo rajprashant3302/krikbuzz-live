@@ -44,27 +44,37 @@ export async function place(db: Db, userId: number, innings: number, over: numbe
   });
 }
 
-/** Runs in the same transaction that stores the last ball of the over, so points and ball appear together. */
-export async function settle(q: Queryable, ball: Ball): Promise<{ overRuns: number; scored: number } | null> {
-  if (!ball.overEnd) return null;
-  const [sum] = await q.query(
-    `SELECT sum(runs)::int AS runs FROM balls
-     WHERE match_id = $1 AND round = $2 AND innings = $3 AND over_no = $4 AND seq > $5`,
-    [ball.matchId, ball.round, ball.innings, ball.over, ball.seq - 60]);
-  const overRuns: number = sum!.runs;
-  const scored = await q.query(
-    `UPDATE predictions SET status = 'scored', over_runs = $5,
-       points = CASE abs(bucket - $6::int) WHEN 0 THEN 10 WHEN 1 THEN 3 ELSE 0 END
-     WHERE match_id = $1 AND round = $2 AND innings = $3 AND over_no = $4 AND status = 'open' RETURNING user_id`,
-    [ball.matchId, ball.round, ball.innings, ball.over, overRuns, BUCKETS.indexOf(bucketFor(overRuns))]);
-  if (ball.inningsEnd) {
-    // Overs that will never be bowled count for nothing, for or against.
-    await q.query(
-      `UPDATE predictions SET status = 'void' WHERE match_id = $1 AND round = $2 AND innings = $3 AND status = 'open'`,
-      [ball.matchId, ball.round, ball.innings]);
-  }
-  return { overRuns, scored: scored.length };
+/**
+ * Stores a ball, moves the match on and, at the end of an over, scores the calls for it. This is one
+ * statement so that it is atomic and costs a single trip to a database that may be far away.
+ * Returns null if this instance no longer holds the lease.
+ */
+export async function storeBall(q: Queryable, ball: Ball, leader: string, leaseSeconds: number, overRuns: number): Promise<{ scored: number } | null> {
+  const [row] = await q.query(
+    `WITH position AS (
+       UPDATE matches SET last_seq = $2::int, round = $3::int, innings = $4::int, current_over = $5::int,
+         innings_closed = $6::boolean, lease_until = now() + make_interval(secs => $7::int)
+       WHERE id = $1::text AND leader = $8::text AND last_seq = $2::int - 1 RETURNING id
+     ), stored AS (
+       INSERT INTO balls (match_id, seq, round, innings, over_no, runs, payload)
+       SELECT id, $2::int, $3::int, $4::int, $5::int, $9::int, $10::jsonb FROM position RETURNING seq
+     ), scored AS (
+       UPDATE predictions p SET status = 'scored', over_runs = $11::int,
+         points = CASE abs(p.bucket - $12::int) WHEN 0 THEN 10 WHEN 1 THEN 3 ELSE 0 END
+       FROM position
+       WHERE $13::boolean AND p.match_id = position.id AND p.round = $3::int AND p.innings = $4::int
+         AND p.over_no = $5::int AND p.status = 'open' RETURNING p.user_id
+     )
+     SELECT (SELECT count(*) FROM stored)::int AS stored, (SELECT count(*) FROM scored)::int AS scored`,
+    [ball.matchId, ball.seq, ball.round, ball.innings, ball.over, ball.inningsEnd, leaseSeconds, leader,
+      ball.runs, JSON.stringify(ball), overRuns, BUCKETS.indexOf(bucketFor(overRuns)), ball.overEnd]);
+  return row!.stored ? { scored: row!.scored } : null;
 }
+
+/** Overs that will never be bowled count for nothing, for or against. */
+export const voidUnbowled = (q: Queryable, ball: Ball) => q.query(
+  `UPDATE predictions SET status = 'void' WHERE match_id = $1 AND round = $2 AND innings = $3 AND status = 'open'`,
+  [ball.matchId, ball.round, ball.innings]);
 
 const BOARD = `
   SELECT rank() OVER (ORDER BY points DESC, exact DESC)::int AS rank, *

@@ -1,11 +1,11 @@
 import type { Ball, ServerMessage } from '../../shared/types.ts';
-import { applyBall, bucketFor, foldBalls, newMatch } from '../../shared/scorecard.ts';
+import { applyBall, bucketFor, currentInnings, foldBalls, newMatch } from '../../shared/scorecard.ts';
 import type { MatchCard } from '../../shared/scorecard.ts';
 import type { Bus } from './bus.ts';
 import { MATCH_ID, config } from './config.ts';
 import type { Db } from './db.ts';
 import type { Hub } from './hub.ts';
-import { leaderboard, settle } from './predictions.ts';
+import { leaderboard, storeBall, voidUnbowled } from './predictions.ts';
 import { bowl } from './simulator.ts';
 import type { Forced, Rng } from './simulator.ts';
 import { ballsOfRound, firstSeq } from './store.ts';
@@ -87,26 +87,19 @@ export class Engine {
     const card = this.card!;
     const ball = bowl(card, MATCH_ID, this.rng, force);
 
-    const settled = await this.db.tx(async (q) => {
-      const rows = await q.query(
-        `UPDATE matches SET last_seq = $2, round = $3, innings = $4, current_over = $5, innings_closed = $6,
-           lease_until = now() + interval '${LEASE_SECONDS} seconds'
-         WHERE id = $1 AND leader = $7 AND last_seq = $2 - 1 RETURNING id`,
-        [MATCH_ID, ball.seq, ball.round, ball.innings, ball.over, ball.inningsEnd, this.bus.id]);
-      if (!rows.length) throw new LostLease();
-      await q.query(
-        'INSERT INTO balls (match_id, seq, round, innings, over_no, runs, payload) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)',
-        [MATCH_ID, ball.seq, ball.round, ball.innings, ball.over, ball.runs, JSON.stringify(ball)]);
-      return settle(q, ball);
-    });
+    const over = currentInnings(card).overs.at(-1);
+    const sameOver = over && card.round === ball.round && currentInnings(card).innings === ball.innings && over.over === ball.over;
+    const overRuns = (sameOver ? over.runs : 0) + ball.runs;
+    const stored = await storeBall(this.db, ball, this.bus.id, LEASE_SECONDS, overRuns);
+    if (!stored) throw new LostLease();
 
     this.card = applyBall(card, ball);
     this.bus.broadcast(ball);
-    if (settled) {
-      const runs = settled.overRuns;
-      this.bus.broadcast({ type: 'over', round: ball.round, innings: ball.innings, over: ball.over, runs, bucket: bucketFor(runs) });
-      if (settled.scored) void this.publishLeaderboard(ball.round);
+    if (ball.overEnd) {
+      this.bus.broadcast({ type: 'over', round: ball.round, innings: ball.innings, over: ball.over, runs: overRuns, bucket: bucketFor(overRuns) });
+      if (stored.scored) void this.publishLeaderboard(ball.round);
     }
+    if (ball.inningsEnd) voidUnbowled(this.db, ball).catch((e) => console.error('unbowled overs not voided:', e.message));
     if (ball.result) void this.finishRound(ball, this.card);
     // The ball is stored and sent. Nothing that happens to it afterwards may stop the next one.
     try { this.onBall(ball, this.card); } catch (e) { console.error('after-ball work failed:', e); }

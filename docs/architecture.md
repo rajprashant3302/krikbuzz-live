@@ -2,7 +2,7 @@
 
 ```
              ┌────────── lease on the match row ──────────┐
-simulator → engine ── one transaction ──→ Postgres        │ only one instance bowls
+simulator → engine ── one statement ────→ Postgres        │ only one instance bowls
                │      ball + seq, match position,         │
                │      points for the finished over        │
                └─→ bus (local, and Redis if present) ─→ hub on every instance ─→ sockets
@@ -13,7 +13,7 @@ simulator → engine ── one transaction ──→ Postgres        │ only o
 
 ## How a reconnecting fan gets missed balls
 
-1. Each ball gets its `seq` from the `UPDATE` on the match row, in the same transaction that stores it. It is sent only after the commit, so any ball a fan has seen can be read back.
+1. Each ball gets its `seq` from the `UPDATE` on the match row, in the same SQL statement that stores it. It is sent only after the commit, so any ball a fan has seen can be read back.
 2. The client remembers the last `seq` it applied and reconnects with `since=<seq>`.
 3. The hub sends every ball after that, from memory if recent, otherwise from Postgres. If it had to read the database, it then tops up from memory.
 4. The top-up and joining the live list happen in one synchronous step (`Hub.join`). Node cannot run anything between them, so no ball can slip through or be sent twice.
@@ -29,7 +29,7 @@ The instance whose id is on the match row bowls. The `UPDATE` that stores a ball
 
 ## Predictions
 
-Placing a prediction takes a share lock on the match row and checks its position. Storing a ball updates that row. So either the prediction commits before the over's first ball, or it sees that the over has begun and is refused. The primary key `(match, round, innings, over, user)` stops doubles. Points are written in the transaction that stores the over's last ball.
+Placing a prediction takes a share lock on the match row and checks its position. Storing a ball updates that row. So either the prediction commits before the over's first ball, or it sees that the over has begun and is refused. The primary key `(match, round, innings, over, user)` stops doubles. Points are written by the statement that stores the over's last ball. That statement does everything in one round trip, so a database in another region costs one delay per ball and not five.
 
 ## How the AI is stopped from inventing statistics
 
