@@ -77,7 +77,7 @@ How it works, and what breaks first at 100,000 fans: [docs/architecture.md](docs
 
 ## Deploying
 
-The `Dockerfile` serves the API, WebSocket and client from one port. Give it a Postgres `DATABASE_URL` and the admin variables. Use a host that does not put the app to sleep, since the match must always be on, and make sure WebSockets are allowed. `render.yaml` sets this up on Render.
+The `Dockerfile` serves the API, WebSocket and client from one port. Give it a Postgres `DATABASE_URL` and the admin variables. Use a host that does not put the app to sleep, since the match must always be on, and make sure WebSockets are allowed. `render.yaml` sets this up on Render and asks for a database URL and keys.
 
 ## Layout
 
