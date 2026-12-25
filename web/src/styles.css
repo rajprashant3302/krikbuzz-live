@@ -59,6 +59,10 @@ main:focus { outline: none; }
 [data-theme='night'] .form-note { color: #ff8a8f; }
 h2 { font-size: 1.125rem; font-weight: 700; line-height: 1.2; }
 
+/* Slim bars in the colours of whatever they sit on. The track stays clear until you need it. */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
+.stage { scrollbar-color: #ffffff40 transparent; }
+
 /* Frame */
 .app { min-height: 100dvh; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 .top { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 8px 0 16px; background: var(--board-deep); color: var(--paint); padding-top: env(safe-area-inset-top); box-sizing: content-box; }
@@ -254,7 +258,7 @@ tr.in { background: color-mix(in srgb, var(--marigold) 13%, transparent); }
 .app:is([data-tab='chat'], [data-tab='ask']) .panel { height: 100%; display: flex; flex-direction: column; }
 .chat, .ask { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
 .chat-title { padding: 12px 16px 6px; }
-.chat ol, .ask-log { flex: 1; overflow-y: auto; padding: 6px 16px 12px; overscroll-behavior: contain; }
+.chat ol, .ask-log { position: relative; flex: 1; overflow-y: auto; padding: 6px 16px 12px; overscroll-behavior: contain; }
 .chat li { margin-top: 12px; max-width: 86%; animation: arrive 0.3s; }
 .chat li.same { margin-top: 3px; }
 .chat li.empty, .chat li.skeleton { max-width: none; }
@@ -333,9 +337,14 @@ tr.in { background: color-mix(in srgb, var(--marigold) 13%, transparent); }
 }
 @media (min-width: 900px) {
   .app { padding: 0 0 0 88px; height: 100dvh; display: flex; flex-direction: column; }
-  .app main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(400px, 1fr) minmax(400px, 1fr); }
-  .stage, .panel, aside { overflow-y: auto; min-height: 0; min-width: 0; }
-  .stage { background: var(--board-deep); }
+  .app main { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(400px, 1fr) minmax(400px, 1fr); }
+  /* Positioned, so that screen-reader text inside them cannot stretch the page. */
+  .stage, .panel, aside { position: relative; overflow-y: auto; min-height: 0; min-width: 0; }
+  .stage { background: var(--board-deep); display: flex; flex-direction: column; }
+  .stage > * { flex: none; }
+  /* The ground takes whatever height is left, so the score and the over are always in view. */
+  .stage .ground { flex: 1; min-height: 210px; display: flex; flex-direction: column; }
+  .stage .ground svg { flex: 1; min-height: 0; }
   .panel { border-left: 1px solid var(--line); }
   .ground svg { max-height: none; }
   .tabs { inset: 0 auto 0 0; width: 88px; grid-template: repeat(5, 76px) / 1fr; align-content: start; padding-top: 60px; border: 0; border-right: 1px solid var(--line); }
@@ -347,6 +356,12 @@ tr.in { background: color-mix(in srgb, var(--marigold) 13%, transparent); }
   .board h1 { font-size: 2rem; }
   .sheet { margin: auto; border-radius: 14px; }
   .skip { left: 100px; }
+}
+@media (min-width: 900px) and (max-height: 760px) {
+  .board { padding: 12px 20px; }
+  .board-top { margin-bottom: 8px; }
+  .plate { width: 45px; height: 66px; font-size: 3.75rem; }
+  .crease-list { margin-top: 8px; }
 }
 @media (min-width: 1280px) {
   .app main { grid-template-columns: minmax(440px, 1.15fr) minmax(400px, 1fr) minmax(300px, 0.7fr); }
