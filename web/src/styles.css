@@ -59,9 +59,21 @@ main:focus { outline: none; }
 [data-theme='night'] .form-note { color: #ff8a8f; }
 h2 { font-size: 1.125rem; font-weight: 700; line-height: 1.2; }
 
-/* Slim bars in the colours of whatever they sit on. The track stays clear until you need it. */
-* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
-.stage { scrollbar-color: #ffffff40 transparent; }
+/* A slim floating pill with no track or arrows. It shows while the pointer is over the column it scrolls. */
+* { --bar: transparent; }
+:root { --bar-rest: color-mix(in srgb, var(--muted) 38%, transparent); --bar-grab: var(--muted); }
+html, :is(.panel, .stage, .chat ol, .ask-log, .sheet):is(:hover, :focus-within) { --bar: var(--bar-rest); }
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb { background: var(--bar) content-box; border: 2px solid transparent; border-radius: 8px; min-height: 56px; }
+::-webkit-scrollbar-thumb:is(:hover, :active) { background-color: var(--bar-grab); }
+.over-strip ol::-webkit-scrollbar, .ideas::-webkit-scrollbar { display: none; }
+/* Firefox has no such parts to style. Chrome would drop the pill if it saw these. */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--bar-rest) transparent; }
+  .over-strip ol, .ideas { scrollbar-width: none; }
+}
 
 /* Frame */
 .app { min-height: 100dvh; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
@@ -161,7 +173,7 @@ h2 { font-size: 1.125rem; font-weight: 700; line-height: 1.2; }
 
 .over-strip { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .over-strip h2 { font-size: 0.9375rem; white-space: nowrap; }
-.over-strip ol { display: flex; gap: 6px; flex: 1; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.over-strip ol { display: flex; gap: 6px; flex: 1; overflow-x: auto; padding: 2px; }
 .over-strip li { animation: drop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1); flex: none; }
 .over-total { white-space: nowrap; font-size: 0.875rem; color: var(--muted); }
 .over-total b { font-size: 1.125rem; color: var(--ink); }
@@ -290,7 +302,7 @@ tr.in { background: color-mix(in srgb, var(--marigold) 13%, transparent); }
 .thinking i { width: 9px; height: 9px; border-radius: 50%; background: var(--cherry); animation: bounce 0.7s infinite alternate; }
 .thinking i:nth-of-type(2) { animation-delay: 0.15s; }
 .thinking i:nth-of-type(3) { animation-delay: 0.3s; }
-.ideas { display: flex; gap: 8px; overflow-x: auto; padding: 8px 16px; scrollbar-width: none; flex: none; }
+.ideas { display: flex; gap: 8px; overflow-x: auto; padding: 8px 16px; flex: none; }
 .ideas button { white-space: nowrap; min-height: 40px; padding: 2px 13px 0; border: 1.5px solid var(--line); border-radius: var(--round); font-size: 0.9375rem; font-weight: 600; }
 
 /* Account */
@@ -345,7 +357,8 @@ tr.in { background: color-mix(in srgb, var(--marigold) 13%, transparent); }
   /* The ground takes whatever height is left, so the score and the over are always in view. */
   .stage .ground { flex: 1; min-height: 210px; display: flex; flex-direction: column; }
   .stage .ground svg { flex: 1; min-height: 0; }
-  .panel { border-left: 1px solid var(--line); }
+  /* Same colour as the rows, so the strip beside them reads as margin and not as a gutter. */
+  .panel { border-left: 1px solid var(--line); background: var(--surface); }
   .ground svg { max-height: none; }
   .tabs { inset: 0 auto 0 0; width: 88px; grid-template: repeat(5, 76px) / 1fr; align-content: start; padding-top: 60px; border: 0; border-right: 1px solid var(--line); }
   .tabs button { height: 76px; }

@@ -19,5 +19,9 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: TEST_FAN_EMAIL
+        value: fan@krikbuzz.local
+      - key: TEST_FAN_PASSWORD
+        value: cover-drive
       - key: GEMINI_API_KEY
         sync: false

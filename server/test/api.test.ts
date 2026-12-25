@@ -39,6 +39,12 @@ test('roles come from the server, not from the request', async () => {
   assert.equal((await app.call('POST', sim, { outcome: 'century' }, admin.body.token)).status, 400);
 });
 
+test('the test fan can log in and is only a fan', async () => {
+  const r = await app.call('POST', '/api/auth/login', { email: 'reviewer@test.dev', password: 'reviewer-1' });
+  assert.deepEqual([r.status, r.body.user.role], [200, 'fan']);
+  assert.equal((await app.call('POST', '/api/matches/demo/simulate', {}, r.body.token)).status, 403);
+});
+
 test('matches list and balls since a sequence number', async () => {
   const { body } = await app.call('GET', '/api/matches');
   assert.equal(body.matches[0].id, 'demo');

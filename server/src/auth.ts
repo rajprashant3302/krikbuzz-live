@@ -50,6 +50,13 @@ export class Auth {
          ON CONFLICT (email) DO UPDATE SET role = 'admin', password_hash = EXCLUDED.password_hash`,
         [cfg.adminEmail, await hashPassword(cfg.adminPassword)]);
     }
+    if (cfg.testFanEmail && cfg.testFanPassword) {
+      // Never touches an admin, so a mix-up in the settings cannot publish an admin password.
+      await db.query(
+        `INSERT INTO users (email, name, password_hash) VALUES ($1, 'Test fan', $2)
+         ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash WHERE users.role = 'fan'`,
+        [cfg.testFanEmail, await hashPassword(cfg.testFanPassword)]);
+    }
     return auth;
   }
 

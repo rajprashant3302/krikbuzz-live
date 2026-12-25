@@ -18,6 +18,9 @@ export const config = {
   jwtSecret: env.JWT_SECRET || null,
   adminEmail: env.ADMIN_EMAIL?.trim().toLowerCase() || null,
   adminPassword: env.ADMIN_PASSWORD || null,
+  /** An ordinary fan account for reviewers, so that they need not sign up. */
+  testFanEmail: env.TEST_FAN_EMAIL?.trim().toLowerCase() || null,
+  testFanPassword: env.TEST_FAN_PASSWORD || null,
   /** The brief allows 3 s between balls. The margin absorbs a slow write. */
   ballEveryMs: num('BALL_EVERY_MS', 2600),
   /** Full matches kept in the balls table. Results, predictions and chat are kept forever. */

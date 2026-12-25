@@ -10,7 +10,8 @@ export async function boot(overrides: Partial<Config> = {}, llmEnv: Record<strin
   Object.assign(process.env, llmEnv);
   Object.assign(config, {
     databaseUrl: null, redisUrl: null, jwtSecret: null, dataDir: 'memory', ballEveryMs: 120,
-    adminEmail: 'boss@test.dev', adminPassword: 'boss-password', ...overrides,
+    adminEmail: 'boss@test.dev', adminPassword: 'boss-password',
+    testFanEmail: 'reviewer@test.dev', testFanPassword: 'reviewer-1', ...overrides,
   });
   const app = await startApp(0);
   const base = `http://localhost:${app.port}`;

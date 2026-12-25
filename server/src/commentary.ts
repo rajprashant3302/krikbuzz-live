@@ -66,7 +66,7 @@ export function plainLine(b: Ball): string {
     ]) + end;
   }
 }
-const sentence = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+const sentence = (s: string) => s.replace(/(^|[.!?] )([a-z])/g, (_, gap, letter) => gap + letter.toUpperCase());
 
 const SYSTEM = `You are a lively Indian cricket commentator writing for fans on their phones.
 For each numbered ball write ONE line, at most 18 words, in plain English with an occasional Hinglish touch.
