@@ -1,5 +1,8 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { Bus } from '../src/bus.ts';
+import { Hub } from '../src/hub.ts';
 import { boot, listen, until } from './helpers.ts';
 import type { TestApp } from './helpers.ts';
 
@@ -70,4 +73,28 @@ test('an event lost between instances is repaired from the database', async () =
 test('unknown matches and bad since values are refused', async () => {
   await assert.rejects(listen(app, 'matchId=other').open as Promise<void>, /404/);
   await assert.rejects(listen(app, 'matchId=demo&since=-4').open as Promise<void>, /400/);
+});
+
+test('an instance that starts while another is bowling loads each ball once', async () => {
+  await until(() => app.hub.latestSeq > 20, 'some history');
+  const bus = new Bus(null);
+  // The other instance's next ball arrives while this one is still reading its history.
+  const slow = { ...app.db, query: async (sql: string, params?: unknown[]) => {
+    const rows = await app.db.query(sql, params);
+    if (sql.includes('FROM balls') && sql.includes('seq > $2')) {
+      bus.broadcast((app.hub as any).recent.at(-1));
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    return rows;
+  } };
+  const hub = new Hub(slow as typeof app.db, bus);
+  try {
+    await hub.start(createServer());
+    await new Promise((r) => setTimeout(r, 300));
+    const seqs = hub.fromMemory(0)!.map((b) => b.seq);
+    assert.ok(seqs.length > 20 && consecutive(seqs), `got ${seqs.slice(0, 40)}`);
+    assert.equal(hub.fromMemory(15)![0]!.seq, 16);
+  } finally {
+    hub.close();
+  }
 });

@@ -12,16 +12,18 @@ const base = target.replace(/\/$/, '');
 const fans = Number(fansArg);
 const seconds = Number(secondsArg);
 const wsUrl = `${base.replace(/^http/, 'ws')}/ws?matchId=demo`;
+/** Never jumps, unlike Date.now() when the system corrects its clock. */
+const clock = () => performance.timeOrigin + performance.now();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The server stamps balls with its own clock, so measure how far that is from ours (Cristian's method). */
-async function clockOffset(): Promise<number> {
+async function clockOffset(tries: number): Promise<number> {
   const samples: { rtt: number; offset: number }[] = [];
-  for (let i = 0; i < 8; i++) {
-    const sent = Date.now();
+  for (let i = 0; i < tries; i++) {
+    const sent = clock();
     const { now } = (await (await fetch(`${base}/api/status`)).json()) as { now: number };
-    const rtt = Date.now() - sent;
-    samples.push({ rtt, offset: now + rtt / 2 - Date.now() });
+    const rtt = clock() - sent;
+    samples.push({ rtt, offset: now + rtt / 2 - clock() });
   }
   return samples.sort((a, b) => a.rtt - b.rtt)[0]!.offset;
 }
@@ -31,7 +33,7 @@ let offset = 0;
 function join(since?: number): Fan {
   const fan: Fan = { ws: new WebSocket(since === undefined ? wsUrl : `${wsUrl}&since=${since}`), seqs: [], lags: [], live: false };
   fan.ws.on('message', (raw) => {
-    const at = Date.now() + offset;
+    const at = clock() + offset;
     const m = JSON.parse(String(raw)) as ServerMessage;
     if (m.type === 'live') fan.live = true;
     if (m.type !== 'ball') return;
@@ -43,7 +45,9 @@ function join(since?: number): Fan {
 }
 const broken = (seqs: number[]) => seqs.some((s, i) => i > 0 && s !== seqs[i - 1]! + 1);
 
-offset = await clockOffset();
+offset = await clockOffset(8);
+// Some machines (WSL among them) keep time badly enough to invent a second of delay within half a minute.
+const resync = setInterval(() => void clockOffset(1).then((o) => { offset = o; }).catch(() => {}), 500);
 const crowd = Array.from({ length: fans }, () => join());
 while (crowd.some((f) => !f.live)) await sleep(50);
 console.log(`${fans} fans connected to ${base}, watching for ${seconds}s`);
@@ -68,6 +72,7 @@ console.log(`delay p50 / p95 / max  ${at(0.5)} / ${at(0.95)} / ${at(1)} ms`);
 console.log(`fans with a gap        ${gaps}`);
 console.log(`bad replays            ${badReplay} of ${returned.length}`);
 console.log(`spread at the end      ${Math.max(...lastSeqs) - Math.min(...lastSeqs)} ball(s)`);
+clearInterval(resync);
 all.forEach((f) => f.ws.close());
 const ok = lags.length > 0 && gaps === 0 && badReplay === 0 && at(1) < 1000;
 console.log(ok ? 'PASS' : 'FAIL');

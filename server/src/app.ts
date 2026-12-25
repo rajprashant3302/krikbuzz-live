@@ -72,7 +72,7 @@ export async function startApp(port = config.port) {
 
   api.get('/health', (_req, res) => { res.json({ status: 'ok' }); });
   api.get('/status', (_req, res) => {
-    res.json({ now: Date.now(), instance: bus.id, bowling: engine.leading, redis: bus.redis !== null, latestSeq: hub.latestSeq, viewers: hub.viewers, ai: llm.status });
+    res.json({ now: Date.now(), instance: bus.id, bowling: engine.leading, storeMs: engine.storeMs, redis: bus.redis !== null, latestSeq: hub.latestSeq, viewers: hub.viewers, ai: llm.status });
   });
 
   api.use(auth.identify);

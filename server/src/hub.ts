@@ -56,7 +56,9 @@ export class Hub {
     const [m] = await this.db.query('SELECT last_seq FROM matches WHERE id = $1', [MATCH_ID]);
     this.firstStored = await firstSeq(this.db, MATCH_ID);
     this.lastSeq = Math.max(0, m!.last_seq - RECENT);
-    for (const b of await ballsSince(this.db, MATCH_ID, this.lastSeq)) this.remember(b);
+    // Another instance may already be bowling, so history goes through the same gate as live balls.
+    this.fill(m!.last_seq);
+    await this.filling;
 
     server.on('upgrade', (req, socket, head) => this.upgrade(req, socket, head));
     this.timers.push(setInterval(() => this.heartbeat(), 25_000), setInterval(() => this.presence(), 2_000));
@@ -87,6 +89,7 @@ export class Hub {
   }
 
   private remember(b: Ball) {
+    if (b.seq <= this.lastSeq) return;
     this.recent.push(b);
     this.frames.set(b.seq, JSON.stringify(b));
     this.lastSeq = b.seq;
@@ -103,7 +106,9 @@ export class Hub {
 
   private fill(upTo: number) {
     this.wanted = Math.max(this.wanted, upTo);
-    this.filling ??= (async () => {
+    // With nothing to read, the function below would finish before `filling` is even assigned.
+    if (this.filling || this.lastSeq >= this.wanted) return;
+    this.filling = (async () => {
       try {
         // `wanted` moves if more balls land while a read is in flight.
         while (this.lastSeq < this.wanted) {

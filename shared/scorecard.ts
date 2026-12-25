@@ -97,8 +97,8 @@ const batter = (inn: InningsCard, p: PlayerRef): BatterCard => {
 
 /** Mutates and returns `m`. A ball that belongs to a later round starts a fresh card. */
 export function applyBall(m: MatchCard, b: Ball): MatchCard {
-  if (b.round !== m.round) m = newMatch(b.round, b.seq - 1);
   if (b.seq <= m.lastSeq) return m;
+  if (b.round !== m.round) m = newMatch(b.round, b.seq - 1);
 
   let inn = currentInnings(m);
   if (b.innings !== inn.innings) {

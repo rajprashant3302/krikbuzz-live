@@ -20,6 +20,8 @@ class LostLease extends Error {}
  */
 export class Engine {
   private card: MatchCard | null = null;
+  /** How long the last ball took to store. Mostly the distance to the database. */
+  storeMs: number | null = null;
   private timer: NodeJS.Timeout | null = null;
   private due = 0;
   private busy: Promise<unknown> = Promise.resolve();
@@ -90,8 +92,10 @@ export class Engine {
     const over = currentInnings(card).overs.at(-1);
     const sameOver = over && card.round === ball.round && currentInnings(card).innings === ball.innings && over.over === ball.over;
     const overRuns = (sameOver ? over.runs : 0) + ball.runs;
+    const began = performance.now();
     const stored = await storeBall(this.db, ball, this.bus.id, LEASE_SECONDS, overRuns);
     if (!stored) throw new LostLease();
+    this.storeMs = Math.round(performance.now() - began);
 
     this.card = applyBall(card, ball);
     this.bus.broadcast(ball);
